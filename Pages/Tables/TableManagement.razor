@@ -1,0 +1,326 @@
+﻿@page "/tables/manage"
+@using RestaurantApp.Data.Services
+@using RestaurantApp.Data.Models
+@using RestaurantApp.Data.ViewModels
+@inject ITableService TableService
+@inject NavigationManager NavigationManager
+@attribute [Authorize(Policy = "WaiterOnly")]
+
+<PageTitle>Manage Tables</PageTitle>
+
+<div class="container-fluid mt-4"> @* Changed to container-fluid for wider layout *@
+    <div class="card shadow-sm border-0"> @* Added Card for a cleaner look with shadow and no border *@
+        <div class="card-header bg-primary text-white py-3"> @* Primary background for header, more padding *@
+            <h3 class="mb-0 text-center">
+                <i class="oi oi-grid-two-up me-2"></i> Manage Tables
+            </h3> @* Added icon and centered text *@
+        </div>
+        <div class="card-body p-4"> @* Added more padding to the card body *@
+
+            @if (!string.IsNullOrEmpty(statusMessage))
+            {
+                <div class="alert @(isSuccess ? "alert-success" : "alert-danger") alert-dismissible fade show" role="alert">
+                    @statusMessage
+                    <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button> @* Added dismiss button *@
+                </div>
+            }
+
+            <div class="d-flex justify-content-end mb-4"> @* Flexbox to push button to the right *@
+                <button class="btn btn-success d-flex align-items-center" @onclick="OpenAddDialog"> @* Changed to btn-success, added flex for icon alignment *@
+                    <i class="oi oi-plus me-2"></i> Add New Table @* Added margin to the right of the icon *@
+                </button>
+            </div>
+
+            @if (tables == null)
+            {
+                <div class="text-center py-5"> @* Centered loading text with padding *@
+                    <div class="spinner-border text-primary" role="status">
+                        <span class="visually-hidden">Loading tables...</span>
+                    </div>
+                    <p class="mt-2"><em>Loading tables...</em></p>
+                </div>
+            }
+            else if (tables.Count == 0)
+            {
+                <div class="alert alert-info text-center" role="alert"> @* Styled "no tables" message *@
+                    No tables to display.
+                </div>
+            }
+            else
+            {
+                <div class="table-responsive">
+                    <table class="table table-hover table-striped table-bordered align-middle"> @* Added table-bordered and align-middle for better appearance *@
+                        <thead class="bg-light">
+                            <tr>
+                                <th scope="col">ID</th> @* Added scope for accessibility *@
+                                <th scope="col">Table Name</th>
+                                <th scope="col">Capacity</th>
+                                <th scope="col">Table Number</th>
+                                <th scope="col">Available?</th>
+                                <th scope="col">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var table in tables)
+                            {
+                                <tr>
+                                    <td>@table.Id</td>
+                                    <td>@table.Name</td>
+                                    <td>@table.Capacity</td>
+                                    <td>@table.TableNumber</td>
+                                    <td>
+                                        <span class="badge @(table.IsAvailable ? "bg-success" : "bg-danger") p-2"> @* Added more padding to the badge *@
+                                            @(table.IsAvailable ? "Yes" : "No")
+                                        </span>
+                                    </td>
+                                    <td>
+                                        <div class="btn-group" role="group"> @* Grouped buttons for better layout *@
+                                            <button class="btn btn-info btn-sm" @onclick="() => OpenEditDialog(table.Id)" data-bs-toggle="tooltip" data-bs-placement="top" title="Edit Table"> @* Added tooltip *@
+                                                <i class="oi oi-pencil"></i> Edit
+                                            </button>
+                                            <button class="btn btn-danger btn-sm" @onclick="() => ConfirmDelete(table.Id, table.Name)" data-bs-toggle="tooltip" data-bs-placement="top" title="Delete Table"> @* Added tooltip *@
+                                                <i class="oi oi-trash"></i> Delete
+                                            </button>
+                                        </div>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+    </div>
+</div>
+
+@* Modal Dialog for Add/Edit Table *@
+@if (showAddEditDialog)
+{
+    <div class="modal fade show d-block" tabindex="-1" role="dialog" style="background-color: rgba(0,0,0,0.5);"> @* Added fade and show classes for Bootstrap modal animation *@
+        <div class="modal-dialog modal-dialog-centered" role="document">
+            <div class="modal-content">
+                <div class="modal-header bg-dark text-white"> @* Changed header background to dark *@
+                    <h5 class="modal-title">@(isAdding ? "Add New Table" : "Edit Table")</h5>
+                    <button type="button" class="btn-close btn-close-white" @onclick="CloseAddEditDialog"></button> @* Added btn-close-white for better contrast *@
+                </div>
+                <EditForm Model="@tableInput" OnValidSubmit="HandleAddUpdate">
+                    <div class="modal-body">
+                        <DataAnnotationsValidator />
+                        <ValidationSummary class="alert alert-warning" /> @* Styled validation summary *@
+
+                        <div class="mb-3">
+                            <label for="tableName" class="form-label fw-bold">Table Name:</label> @* Bold label *@
+                            <InputText id="tableName" @bind-Value="tableInput.Name" class="form-control" placeholder="e.g., Table 1" /> @* Added placeholder *@
+                            <ValidationMessage For="@(() => tableInput.Name)" class="text-danger" /> @* Red text for validation messages *@
+                        </div>
+
+                        <div class="mb-3">
+                            <label for="tableCapacity" class="form-label fw-bold">Capacity:</label> @* Bold label *@
+                            <InputNumber id="tableCapacity" @bind-Value="tableInput.Capacity" class="form-control" placeholder="e.g., 4" /> @* Added placeholder *@
+                            <ValidationMessage For="@(() => tableInput.Capacity)" class="text-danger" />
+                        </div>
+
+                        <div class="mb-3">
+                            <label for="tableNumber" class="form-label fw-bold">Table Number:</label> @* Bold label *@
+                            <InputNumber id="tableNumber" @bind-Value="tableInput.TableNumber" class="form-control" placeholder="e.g., 101" /> @* Added placeholder *@
+                            <ValidationMessage For="@(() => tableInput.TableNumber)" class="text-danger" />
+                        </div>
+
+                        <div class="mb-3 form-check form-switch"> @* Changed to form-switch for a modern toggle *@
+                            <InputCheckbox id="isAvailable" @bind-Value="tableInput.IsAvailable" class="form-check-input" role="switch" />
+                            <label class="form-check-label fw-bold" for="isAvailable">Currently Available?</label> @* Bold label *@
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" @onclick="CloseAddEditDialog">Cancel</button>
+                        <button type="submit" class="btn btn-primary">
+                            <i class="oi oi-cloud-upload me-2"></i> @(isAdding ? "Add" : "Save Changes") @* Added icon to submit button *@
+                        </button>
+                    </div>
+                </EditForm>
+            </div>
+        </div>
+    </div>
+}
+
+@* Modal Dialog for Delete Confirmation *@
+@if (showConfirmDeleteDialog)
+{
+    <div class="modal fade show d-block" tabindex="-1" role="dialog" style="background-color: rgba(0,0,0,0.5);"> @* Added fade and show classes *@
+        <div class="modal-dialog modal-dialog-centered" role="document">
+            <div class="modal-content border-danger border-2"> @* Added red border to content for emphasis *@
+                <div class="modal-header bg-danger text-white">
+                    <h5 class="modal-title"><i class="oi oi-warning me-2"></i> Confirm Deletion</h5> @* Added warning icon *@
+                    <button type="button" class="btn-close btn-close-white" @onclick="CancelDelete"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="lead">Are you sure you want to delete table <strong>"@tableToDeleteName"</strong>?</p> @* Used lead for slightly larger text *@
+                    <p class="text-danger fw-bold"><i class="oi oi-info me-2"></i> This action cannot be undone.</p> @* Bold text with info icon *@
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" @onclick="CancelDelete">Cancel</button>
+                    <button type="button" class="btn btn-danger" @onclick="ExecuteDelete">
+                        <i class="oi oi-trash me-2"></i> Delete
+                    </button> @* Added trash icon to delete button *@
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private List<Table>? tables;
+    private string? statusMessage;
+    private bool isSuccess;
+
+    // For Add/Edit Dialog
+    private bool showAddEditDialog = false;
+    private TableInputModel tableInput = new(); // Model used for input/edit
+    private bool isAdding = true; // To determine if we are adding or editing
+
+    // For Delete Confirmation Dialog
+    private bool showConfirmDeleteDialog = false;
+    private int tableToDeleteId;
+    private string tableToDeleteName = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadTables();
+    }
+
+    private async Task LoadTables()
+    {
+        tables = await TableService.GetAllTablesAsync();
+    }
+
+    private void SetStatusMessage(string message, bool success)
+    {
+        statusMessage = message;
+        isSuccess = success;
+        StateHasChanged(); // To update the UI and display the message
+    }
+
+    // --- Add/Edit Logic ---
+    private void OpenAddDialog()
+    {
+        isAdding = true;
+        tableInput = new TableInputModel { IsAvailable = true, Capacity = 4, TableNumber = 0 }; // Initialize with default values
+        showAddEditDialog = true;
+    }
+
+    private async Task OpenEditDialog(int tableId)
+    {
+        isAdding = false;
+        var table = await TableService.GetTableByIdAsync(tableId);
+        if (table != null)
+        {
+            tableInput = new TableInputModel
+            {
+                Id = table.Id,
+                Name = table.Name,
+                Capacity = table.Capacity,
+                IsAvailable = table.IsAvailable,
+                TableNumber = table.TableNumber
+            };
+            showAddEditDialog = true;
+        }
+        else
+        {
+            SetStatusMessage("Table not found for editing.", false);
+        }
+    }
+
+    private void CloseAddEditDialog()
+    {
+        showAddEditDialog = false;
+        tableInput = new TableInputModel(); // Reset
+        statusMessage = null; // Clear status message when closing the modal
+    }
+
+    private async Task HandleAddUpdate()
+    {
+        Table tableToProcess = new Table
+        {
+            Id = tableInput.Id,
+            Name = tableInput.Name,
+            Capacity = tableInput.Capacity,
+            IsAvailable = tableInput.IsAvailable,
+            TableNumber = tableInput.TableNumber
+        };
+
+        TableOperationResult result;
+        if (isAdding)
+        {
+            result = await TableService.AddTableAsync(tableToProcess);
+            if (result == TableOperationResult.Success)
+            {
+                SetStatusMessage($"Table '{tableToProcess.Name}' added successfully.", true);
+            }
+            else if (result == TableOperationResult.DuplicateName)
+            {
+                SetStatusMessage($"Failed to add table. Name '{tableToProcess.Name}' already exists.", false);
+            }
+            else // TableOperationResult.Error
+            {
+                SetStatusMessage($"Failed to add table. An unexpected error occurred. Please check logs.", false);
+            }
+        }
+        else // Update
+        {
+            result = await TableService.UpdateTableAsync(tableToProcess);
+            if (result == TableOperationResult.Success)
+            {
+                SetStatusMessage($"Table '{tableToProcess.Name}' updated successfully.", true);
+            }
+            else if (result == TableOperationResult.NotFound)
+            {
+                SetStatusMessage($"Failed to update table. Table not found.", false);
+            }
+            else if (result == TableOperationResult.DuplicateName)
+            {
+                SetStatusMessage($"Failed to update table. Name '{tableToProcess.Name}' is already used by another table.", false);
+            }
+            else // TableOperationResult.Error
+            {
+                SetStatusMessage($"Failed to update table. An unexpected error occurred. Please check logs.", false);
+            }
+        }
+
+        if (result == TableOperationResult.Success) // Reload and close only on success
+        {
+            await LoadTables(); // Reload the list to show changes
+            CloseAddEditDialog();
+        }
+    }
+
+    // --- Delete Logic ---
+    private void ConfirmDelete(int tableId, string tableName)
+    {
+        tableToDeleteId = tableId;
+        tableToDeleteName = tableName;
+        showConfirmDeleteDialog = true;
+    }
+
+    private void CancelDelete()
+    {
+        showConfirmDeleteDialog = false;
+        tableToDeleteId = 0;
+        tableToDeleteName = "";
+        statusMessage = null; // Clear status message when closing the modal
+    }
+
+    private async Task ExecuteDelete()
+    {
+        var result = await TableService.DeleteTableAsync(tableToDeleteId);
+        if (result)
+        {
+            SetStatusMessage($"Table '{tableToDeleteName}' deleted successfully.", true);
+            await LoadTables(); // Reload the list
+        }
+        else
+        {
+            SetStatusMessage($"Failed to delete table '{tableToDeleteName}'. An unexpected error occurred.", false);
+        }
+        CancelDelete(); // Close the confirmation box after deletion or failure
+    }
+}

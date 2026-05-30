@@ -1,0 +1,256 @@
+﻿@page "/admin/manageusers"
+@layout AdminLayout
+@using RestaurantApp.Data.Services
+@using RestaurantApp.Data.Models
+
+@using RestaurantApp.Data.ViewModels 
+
+@inject IUserService UserService
+
+@inject NavigationManager NavigationManager
+
+@attribute [Authorize(Policy = "AdminOnly")] 
+
+<PageTitle>User and Role Management</PageTitle>
+
+<div class="container mt-4">
+    <h3 class="mb-4">User and Role Management</h3>
+
+    @if (!string.IsNullOrEmpty(statusMessage))
+    {
+        <div class="alert @(isSuccess ? "alert-success" : "alert-danger")" role="alert">
+            @statusMessage
+        </div>
+    }
+
+    <div class="mb-3">
+        <NavLink href="/admin/users" class="btn btn-primary">
+            <i class="oi oi-plus"></i> Create a new user
+        </NavLink>
+    </div>
+
+    @if (users == null)
+    {
+        <p><em>Loading users...</em></p>
+    }
+    else if (users.Count == 0)
+    {
+        <p>There are no users to display..</p>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table table-hover table-striped">
+                <thead class="bg-light">
+                    <tr>
+                        <th>ID</th>
+                        <th>User </th>
+                        <th>Role</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var user in users)
+                    {
+                        <tr>
+                            <td>@user.Id</td>
+                            <td>@user.Username</td>
+                            <td>@user.Role</td>
+                            <td>
+                                <button class="btn btn-info btn-sm me-2" @onclick="() => OpenEditDialog(user.Id)">
+                                    <i class="oi oi-pencil"></i> Edit
+                                </button>
+                                <button class="btn btn-danger btn-sm" @onclick="() => ConfirmDelete(user.Id, user.Username)">
+                                    <i class="oi oi-trash"></i> Delete
+                                </button>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>
+
+@* Modal Dialog for Edit User *@
+@if (showEditDialog)
+{
+    <div class="modal d-block" tabindex="-1" role="dialog" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-dialog-centered" role="document">
+            <div class="modal-content">
+                <div class="modal-header bg-secondary text-white">
+                    <h5 class="modal-title">User Edit</h5>
+                    <button type="button" class="btn-close" @onclick="CloseEditDialog"></button>
+                </div>
+                <EditForm Model="@editUser" OnValidSubmit="UpdateUser">
+                    <div class="modal-body">
+                        <DataAnnotationsValidator />
+                        <ValidationSummary />
+
+                        <div class="mb-3">
+                            <label for="editUsername" class="form-label">User name:</label>
+                            <InputText id="editUsername" @bind-Value="editUser.Username" class="form-control" />
+                            <ValidationMessage For="@(() => editUser.Username)" />
+                        </div>
+
+                        <div class="mb-3">
+                            <label for="editPassword" class="form-label">Password (leave blank to avoid changing):</label>
+                            <InputText id="editPassword" @bind-Value="editUser.PasswordHash" type="password" class="form-control" />
+                            @* لا يوجد ValidationMessage هنا لأنه اختياري *@
+                        </div>
+
+                        <div class="mb-3">
+                            <label for="editRole" class="form-label">Role:</label>
+                            <InputSelect id="editRole" @bind-Value="editUser.Role" class="form-select">
+                                <option value="Admin">Admin (Admin)</option>
+                                <option value="Waiter">Waiter (Waiter)</option>
+                                <option value="Cashier"> Cashier (Cashier)</option>
+                                <option value="Kitchen">Kitchen (Kitchen)</option>
+                            </InputSelect>
+                            <ValidationMessage For="@(() => editUser.Role)" />
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" @onclick="CloseEditDialog">cancel</button>
+                        <button type="submit" class="btn btn-primary">Save </button>
+                    </div>
+                </EditForm>
+            </div>
+        </div>
+    </div>
+}
+
+@* Modal Dialog for Delete Confirmation *@
+@if (showConfirmDeleteDialog)
+{
+    <div class="modal d-block" tabindex="-1" role="dialog" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-dialog-centered" role="document">
+            <div class="modal-content">
+                <div class="modal-header bg-danger text-white">
+                    <h5 class="modal-title">Confirm deletion</h5>
+                    <button type="button" class="btn-close" @onclick="CancelDelete"></button>
+                </div>
+                <div class="modal-body">
+                    <p>Are you sure you want to delete the user? <strong>@userToDeleteUsername</strong>؟</p>
+                    <p class="text-danger">This action is irreversible..</p>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" @onclick="CancelDelete">Cancel</button>
+                    <button type="button" class="btn btn-danger" @onclick="ExecuteDelete">Delete</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+
+@code {
+    private List<AppUser>? users;
+    private string? statusMessage;
+    private bool isSuccess;
+
+    // لـ Edit Dialog
+    private bool showEditDialog = false;
+    private AppUser editUser = new AppUser(); // المستخدم الذي يتم تعديله
+    private int currentUserIdToEdit; // لتخزين ID المستخدم الأصلي
+
+    // لـ Delete Confirmation Dialog
+    private bool showConfirmDeleteDialog = false;
+    private int userToDeleteId;
+    private string userToDeleteUsername = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadUsers();
+    }
+
+    private async Task LoadUsers()
+    {
+        users = await UserService.GetAllUsersAsync();
+        // قد تحتاج إلى فرز المستخدمين هنا إذا أردت
+    }
+
+    private void SetStatusMessage(string message, bool success)
+    {
+        statusMessage = message;
+        isSuccess = success;
+        StateHasChanged(); // لتحديث الواجهة وعرض الرسالة
+    }
+
+    // --- منطق التعديل ---
+    private async Task OpenEditDialog(int userId)
+    {
+        var user = await UserService.GetUserByIdAsync(userId);
+        if (user != null)
+        {
+            // إنشاء نسخة جديدة لتجنب تعديل الكائن الأصلي في القائمة مباشرة
+            editUser = new AppUser
+            {
+                Id = user.Id,
+                Username = user.Username,
+                Role = user.Role,
+                PasswordHash = "" // لا تمرر الـ PasswordHash المشفر هنا، اتركها فارغة
+            };
+            currentUserIdToEdit = user.Id;
+            showEditDialog = true;
+        }
+        else
+        {
+            SetStatusMessage("User not found to edit.", false);
+        }
+    }
+
+    private void CloseEditDialog()
+    {
+        showEditDialog = false;
+        editUser = new AppUser(); // إعادة تهيئة
+    }
+
+    private async Task UpdateUser()
+    {
+        // تأكد من أن ID المستخدم الذي يتم تحديثه هو نفسه الذي تم فتحه
+        editUser.Id = currentUserIdToEdit;
+
+        var result = await UserService.UpdateUserAsync(editUser);
+        if (result)
+        {
+            SetStatusMessage($"User updated '{editUser.Username}' Successfully.", true);
+            await LoadUsers(); // إعادة تحميل القائمة لتظهر التغييرات
+            CloseEditDialog();
+        }
+        else
+        {
+            SetStatusMessage($"Failed to update user '{editUser.Username}'. The username may already exist or an error occurred.", false);
+        }
+    }
+
+    // --- منطق الحذف ---
+    private void ConfirmDelete(int userId, string username)
+    {
+        userToDeleteId = userId;
+        userToDeleteUsername = username;
+        showConfirmDeleteDialog = true;
+    }
+
+    private void CancelDelete()
+    {
+        showConfirmDeleteDialog = false;
+        userToDeleteId = 0;
+        userToDeleteUsername = "";
+    }
+
+    private async Task ExecuteDelete()
+    {
+        var result = await UserService.DeleteUserAsync(userToDeleteId);
+        if (result)
+        {
+            SetStatusMessage($"User deleted '{userToDeleteUsername}' Successfully.", true);
+            await LoadUsers(); // إعادة تحميل القائمة
+        }
+        else
+        {
+            SetStatusMessage($"User deletion failed '{userToDeleteUsername}'.", false);
+        }
+        CancelDelete(); // إغلاق مربع التأكيد بعد الحذف أو الفشل
+    }
+}
